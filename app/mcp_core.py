@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
+import urllib.request
+from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .config import resolve_root
+from .bridge import MultiAIBridge
+from .config import load_workspace_pointer, resolve_root, save_workspace_pointer
 from .dream import DreamEngine
+from .folder_picker import pick_folder_via_subprocess, prepare_target_folder
+from .mcp_app_ui import MCP_APP_MIME, MCP_APP_URI, build_mcp_app_html
 from .security import SecretBlockedError
 from .store import MemoryStore
 
@@ -142,6 +148,99 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {},
         },
     },
+    {
+        "name": "open_memory_console",
+        "title": "本地记忆库",
+        "description": "在 Antigravity 左侧边栏或右侧面板中打开本地共享记忆库 V5 可视化中文面板（浏览记忆、审核提案、梦境整理与切换/新建本地记忆文件夹）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layer": {
+                    "type": "string",
+                    "enum": ["all", "identity", "projects", "experience", "unverified", "archive"],
+                    "default": "all",
+                }
+            },
+        },
+        "_meta": {
+            "ui": {"resourceUri": MCP_APP_URI},
+            "ui/resourceUri": MCP_APP_URI,
+            "com.google.antigravity/ui": {
+                "entrypoints": [
+                    {"type": "global", "title": "本地记忆库"},
+                    {"type": "aux_pane", "title": "本地记忆库"},
+                ]
+            },
+        },
+    },
+    {
+        "name": "app_get_dashboard",
+        "description": "仅供本地记忆库 MCP App 面板内部读取仪表盘数据（模型不可见）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layer": {"type": "string", "default": "all"},
+                "query": {"type": "string", "default": ""},
+                "include_archive": {"type": "boolean", "default": False},
+            },
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_save_memory",
+        "description": "仅供本地记忆库 MCP App 面板内部执行记忆保存、脱敏、归档、还原、确认或撤回（模型不可见）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["save", "redact", "archive", "restore", "verify", "revert"]},
+                "doc_id": {"type": ["string", "null"]},
+                "title": {"type": "string"},
+                "layer": {"type": "string"},
+                "content": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "importance": {"type": "integer"},
+                "pinned": {"type": "boolean"},
+            },
+            "required": ["action"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_review_proposal",
+        "description": "仅供本地记忆库 MCP App 面板内部审核待审提案（模型不可见）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "proposal_id": {"type": "string"},
+                "decision": {"type": "string", "enum": ["approve", "reject"]},
+                "overrides": {"type": "object"},
+                "note": {"type": "string"},
+            },
+            "required": ["proposal_id", "decision"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_workspace_manage",
+        "description": "仅供本地记忆库 MCP App 面板内部切换/新建记忆文件夹、梦境整理与网页 AI 桥接（模型不可见）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["pick", "switch", "dream", "rebuild_index", "bridge_export", "bridge_import"],
+                },
+                "path": {"type": "string"},
+                "create_if_missing": {"type": "boolean", "default": False},
+                "layers": {"type": "array", "items": {"type": "string"}},
+                "text": {"type": "string"},
+                "source_agent": {"type": "string"},
+                "default_layer": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
 ]
 
 
@@ -158,6 +257,13 @@ MCP_RESOURCES: list[dict[str, Any]] = [
         "description": "当前活跃层记忆引导摘要（自动排除 99_archive）",
         "mimeType": "text/markdown",
     },
+    {
+        "uri": MCP_APP_URI,
+        "name": "Local Memory V5 Console",
+        "description": "本地共享记忆库 V5 纯离线中文交互面板（支持左侧边栏与右侧面板）",
+        "mimeType": MCP_APP_MIME,
+        "_meta": {"ui": {"prefersBorder": False}},
+    },
 ]
 
 
@@ -167,6 +273,7 @@ class MCPHandler:
     def __init__(self, store: MemoryStore, *, follow_pointer: bool = False) -> None:
         self.store = store
         self.dream = DreamEngine(store)
+        self.bridge = MultiAIBridge(store)
         self.follow_pointer = follow_pointer
 
     def _sync_workspace_if_needed(self) -> None:
@@ -181,9 +288,95 @@ class MCPHandler:
                 new_store.ensure_initialized(seed_defaults=False)
                 self.store = new_store
                 self.dream = DreamEngine(new_store)
+                self.bridge = MultiAIBridge(new_store)
                 old_store.close()
         except Exception:
             pass
+
+    def _get_workspace_snapshot(self) -> dict[str, Any]:
+        current = str(self.store.paths.root)
+        ptr = load_workspace_pointer()
+        recent = list(ptr.get("recent_roots") or [])
+        norm_cur = os.path.normpath(current).lower() if os.name == "nt" else os.path.normpath(current)
+        if not any((os.path.normpath(r).lower() if os.name == "nt" else os.path.normpath(r)) == norm_cur for r in recent):
+            recent.insert(0, current)
+        return {"active_root": current, "recent_roots": recent}
+
+    def _notify_local_http_console_switch(self, target: Path) -> None:
+        """若本机 18765 浏览器控制台也在运行，顺带异步热同步其当前目录（失败忽略，不阻塞）。"""
+        try:
+            host = str(self.store.config.get("server", {}).get("host") or "127.0.0.1")
+            port = int(self.store.config.get("server", {}).get("port") or 18765)
+            body = json.dumps({"path": str(target), "create_if_missing": False}).encode("utf-8")
+            req = urllib.request.Request(
+                f"http://{host}:{port}/api/workspace/switch",
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=0.35):
+                pass
+        except Exception:
+            pass
+
+    def _switch_store_to(self, path_str: str, *, create_if_missing: bool) -> dict[str, Any]:
+        raw = (path_str or "").strip().strip('"').strip("'")
+        existed_before = Path(raw).expanduser().exists() if raw else False
+        target = prepare_target_folder(path_str, create_if_missing=create_if_missing)
+        old_store = self.store
+        if target != old_store.paths.root:
+            new_store = MemoryStore(target)
+            new_store.ensure_initialized(seed_defaults=True)
+            new_dream = DreamEngine(new_store)
+            new_bridge = MultiAIBridge(new_store)
+            try:
+                new_bridge.generate_configs(write_files=True)
+            except Exception:
+                pass
+            self.store = new_store
+            self.dream = new_dream
+            self.bridge = new_bridge
+            old_store.close()
+        else:
+            old_store.ensure_initialized(seed_defaults=True)
+        save_workspace_pointer(target)
+        self._notify_local_http_console_switch(target)
+        ws = self._get_workspace_snapshot()
+        return {**ws, "created": not existed_before, "stats": self.store.get_stats()}
+
+    def _build_dashboard_payload(
+        self,
+        *,
+        layer: str = "all",
+        query: str = "",
+        include_archive: bool = False,
+    ) -> dict[str, Any]:
+        q = (query or "").strip()
+        if q:
+            items = self.store.search(
+                q,
+                layer="all" if layer == "unverified" else layer,
+                include_archive=bool(include_archive or layer == "archive"),
+                limit=40,
+            )
+            if layer == "unverified":
+                items = [d for d in items if d.get("review_status") == "unverified"]
+        else:
+            if layer == "unverified":
+                items = self.store.list_memories(layer="all", include_archive=False, review_status="unverified")
+            else:
+                items = self.store.list_memories(
+                    layer=layer,
+                    include_archive=bool(include_archive or layer == "archive"),
+                )
+        return {
+            "workspace": self._get_workspace_snapshot(),
+            "stats": self.store.get_stats(),
+            "memories": items,
+            "proposals": self.store.list_proposals(),
+            "reports": self.dream.list_reports(limit=10),
+            "snapshots": self.store.git.list_snapshots(limit=15),
+        }
 
     def handle_request(self, payload: dict[str, Any]) -> dict[str, Any] | None:
         """处理单条 JSON-RPC 请求；对于通知（无 id）返回 None。"""
@@ -211,6 +404,11 @@ class MCPHandler:
                         "capabilities": {
                             "tools": {"listChanged": False},
                             "resources": {"subscribe": False, "listChanged": False},
+                            "extensions": {
+                                "io.modelcontextprotocol/ui": {
+                                    "mimeTypes": [MCP_APP_MIME],
+                                }
+                            },
                         },
                         "serverInfo": {
                             "name": "local-memory-v5",
@@ -235,6 +433,10 @@ class MCPHandler:
                 {
                     "isError": True,
                     "content": [{"type": "text", "text": str(exc)}],
+                    "structuredContent": {
+                        "code": "SECRET_BLOCKED",
+                        "findings": [f.label for f in exc.findings],
+                    },
                 },
             )
         except Exception as exc:
@@ -298,6 +500,120 @@ class MCPHandler:
             report = self.dream.run(trigger="mcp")
             return self._tool_result(req_id, report["markdown"], structured=report)
 
+        if name == "open_memory_console":
+            layer = str(args.get("layer") or "all")
+            dash = self._build_dashboard_payload(layer=layer, query="", include_archive=(layer == "archive"))
+            st = dash["stats"]
+            summary_txt = (
+                f"已打开本地共享记忆库 V5 面板（当前目录：{dash['workspace']['active_root']}，"
+                f"活跃记忆 {st['total_active']} 条，待审核 {st['pending_proposals']} 条）。"
+            )
+            return self._tool_result(req_id, summary_txt, structured=dash)
+
+        if name == "app_get_dashboard":
+            dash = self._build_dashboard_payload(
+                layer=str(args.get("layer") or "all"),
+                query=str(args.get("query") or ""),
+                include_archive=bool(args.get("include_archive", False)),
+            )
+            return self._tool_result(req_id, json.dumps({"ok": True}, ensure_ascii=False), structured=dash)
+
+        if name == "app_save_memory":
+            action = str(args.get("action") or "")
+            if action == "save":
+                saved = self.store.direct_save_memory(
+                    doc_id=args.get("doc_id") or None,
+                    layer=str(args.get("layer") or "experience"),
+                    title=str(args.get("title") or "").strip(),
+                    content=str(args.get("content") or ""),
+                    tags=args.get("tags"),
+                    importance=int(args.get("importance", 3)),
+                    pinned=args.get("pinned"),
+                    source_agent="user",
+                    review_status="verified",
+                )
+                return self._tool_result(req_id, "已保存记忆", structured={"ok": True, "memory": saved})
+            if action == "redact":
+                redacted, findings = self.store.guard.redact(str(args.get("content") or ""))
+                return self._tool_result(
+                    req_id,
+                    "已脱敏敏感词",
+                    structured={"ok": True, "text": redacted, "findings": [f.label for f in findings]},
+                )
+            doc_id = str(args.get("doc_id") or "").strip()
+            if action == "archive":
+                doc = self.store.archive_memory(doc_id)
+                return self._tool_result(req_id, "已移入归档", structured={"ok": True, "memory": doc})
+            if action == "restore":
+                doc = self.store.restore_memory(doc_id)
+                return self._tool_result(req_id, "已还原记忆", structured={"ok": True, "memory": doc})
+            if action == "verify":
+                doc = self.store.verify_memory(doc_id)
+                return self._tool_result(req_id, "已确认通过", structured={"ok": True, "memory": doc})
+            if action == "revert":
+                res = self.store.revert_unverified(doc_id)
+                return self._tool_result(req_id, "已撤回上一版", structured={"ok": True, **res})
+            return self._error(req_id, -32602, f"Unsupported app_save_memory action: {action}")
+
+        if name == "app_review_proposal":
+            pid = str(args.get("proposal_id") or "").strip()
+            decision = str(args.get("decision") or "")
+            if decision == "approve":
+                res = self.store.approve_proposal(pid, overrides=args.get("overrides"))
+                return self._tool_result(req_id, "已审核通过", structured={"ok": True, **res})
+            if decision == "reject":
+                res = self.store.reject_proposal(pid, note=str(args.get("note") or ""))
+                return self._tool_result(req_id, "已驳回提案", structured={"ok": True, **res})
+            return self._error(req_id, -32602, f"Unsupported decision: {decision}")
+
+        if name == "app_workspace_manage":
+            action = str(args.get("action") or "")
+            if action == "pick":
+                picked = pick_folder_via_subprocess(
+                    initial_dir=self.store.paths.root,
+                    title="选择或新建本地记忆文件夹（Local Memory V5）",
+                )
+                if picked.get("error"):
+                    return self._ok(
+                        req_id,
+                        {"isError": True, "content": [{"type": "text", "text": str(picked["error"])}]},
+                    )
+                if picked.get("cancelled") or not picked.get("path"):
+                    return self._tool_result(req_id, "已取消选择", structured={"ok": True, "cancelled": True})
+                switched = self._switch_store_to(str(picked["path"]), create_if_missing=True)
+                return self._tool_result(
+                    req_id,
+                    f"已切换到 {switched['active_root']}",
+                    structured={"ok": True, "cancelled": False, **switched},
+                )
+            if action == "switch":
+                switched = self._switch_store_to(
+                    str(args.get("path") or ""),
+                    create_if_missing=bool(args.get("create_if_missing", False)),
+                )
+                return self._tool_result(
+                    req_id,
+                    f"已切换到 {switched['active_root']}",
+                    structured={"ok": True, **switched},
+                )
+            if action == "dream":
+                report = self.dream.run(trigger="mcp_app")
+                return self._tool_result(req_id, report["markdown"], structured={"ok": True, "report": report})
+            if action == "rebuild_index":
+                cnt = self.store.rebuild_index()
+                return self._tool_result(req_id, f"已重建索引 {cnt} 条", structured={"ok": True, "indexed_count": cnt})
+            if action == "bridge_export":
+                res = self.bridge.export_web_context(layers=args.get("layers"))
+                return self._tool_result(req_id, res.get("prompt", ""), structured={"ok": True, **res})
+            if action == "bridge_import":
+                res = self.bridge.import_web_summary(
+                    raw_text=str(args.get("text") or ""),
+                    source_agent=str(args.get("source_agent") or "web_ai"),
+                    default_layer=str(args.get("default_layer") or "auto"),
+                )
+                return self._tool_result(req_id, res.get("message", "已导入"), structured={"ok": True, **res})
+            return self._error(req_id, -32602, f"Unsupported app_workspace_manage action: {action}")
+
         return self._error(req_id, -32602, f"Unknown tool: {name}")
 
     def _handle_resource_read(self, req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -325,6 +641,20 @@ class MCPHandler:
                             "uri": uri,
                             "mimeType": "text/markdown",
                             "text": boot["bootstrap_markdown"],
+                        }
+                    ]
+                },
+            )
+        if uri == MCP_APP_URI:
+            return self._ok(
+                req_id,
+                {
+                    "contents": [
+                        {
+                            "uri": uri,
+                            "mimeType": MCP_APP_MIME,
+                            "text": build_mcp_app_html(),
+                            "_meta": {"ui": {"prefersBorder": False}},
                         }
                     ]
                 },
