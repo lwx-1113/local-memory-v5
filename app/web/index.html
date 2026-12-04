@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>本地共享记忆库 · Local Memory V5</title>
+  <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a7 7 0 0 0-7 7c0 2.7 1.5 5 3.7 6.2L9 18h6l.3-2.8C17.5 14 19 11.7 19 9a7 7 0 0 0-7-7z"/>
+            <path d="M9.5 21h5"/>
+          </svg>
+        </span>
+        <div>
+          <div class="brand-title">本地共享记忆库 <span class="ver-tag">V5</span></div>
+          <div class="brand-sub" id="statusSub">127.0.0.1 纯离线运行 · 透明 Markdown 存储</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="offline-pill" id="offlinePill">● 纯离线本机模式</span>
+        <button class="btn btn-secondary" id="btnOpenWorkspaceModal" type="button">📂 切换记忆文件夹</button>
+        <button class="btn btn-primary" id="btnRunDream" type="button">立即做梦整理</button>
+        <button class="btn btn-danger-ghost" id="btnShutdown" type="button">安全关闭服务</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- 左侧导航 -->
+      <aside class="sidebar">
+        <nav class="nav-list">
+          <button class="nav-item active" data-view="memories" type="button">
+            <span>记忆库浏览</span>
+            <span class="badge" id="badgeActive">0</span>
+          </button>
+          <button class="nav-item" data-view="pending" type="button">
+            <span>待审核队列</span>
+            <span class="badge badge-warn" id="badgePending">0</span>
+          </button>
+          <button class="nav-item" data-view="bridge" type="button">
+            <span>网页 AI 桥接</span>
+            <span class="badge badge-soft">豆包/千问</span>
+          </button>
+          <button class="nav-item" data-view="dream" type="button">
+            <span>梦境与快照</span>
+            <span class="badge badge-soft" id="badgeSessions">0</span>
+          </button>
+          <button class="nav-item" data-view="settings" type="button">
+            <span>多 AI 接入与设置</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-stats" id="sidebarStats">
+          <div class="stat-row"><span>核心身份</span><strong id="statIdentity">0</strong></div>
+          <div class="stat-row"><span>项目上下文</span><strong id="statProjects">0</strong></div>
+          <div class="stat-row"><span>历史经验</span><strong id="statExperience">0</strong></div>
+          <div class="stat-row"><span>待复核项目</span><strong id="statUnverified" class="text-warn">0</strong></div>
+          <div class="stat-row"><span>深层归档</span><strong id="statArchive">0</strong></div>
+        </div>
+
+        <button class="sidebar-workspace-btn" id="btnSidebarWorkspace" type="button" title="点击切换或新建本地记忆文件夹">
+          <span class="ws-label">当前记忆文件夹</span>
+          <span class="ws-path" id="sidebarWsPath">加载中...</span>
+        </button>
+      </aside>
+
+      <!-- 主内容区 -->
+      <main class="main-content">
+        <!-- 视图 1：记忆库浏览与编辑 -->
+        <section class="view active" id="view-memories">
+          <div class="toolbar">
+            <div class="tabs" id="layerTabs">
+              <button class="tab active" data-layer="all" type="button">全部活跃</button>
+              <button class="tab" data-layer="identity" type="button">核心身份</button>
+              <button class="tab" data-layer="projects" type="button">项目上下文</button>
+              <button class="tab" data-layer="experience" type="button">历史经验</button>
+              <button class="tab" data-layer="unverified" type="button">待复核</button>
+              <button class="tab" data-layer="archive" type="button">归档冷存</button>
+            </div>
+            <div class="search-group">
+              <input type="search" id="searchInput" placeholder="搜索中文关键词、标题或标签..." />
+              <label class="inline-check">
+                <input type="checkbox" id="searchIncludeArchive" />
+                <span>含归档</span>
+              </label>
+              <button class="btn btn-primary" id="btnNewMemory" type="button">+ 新建记忆</button>
+            </div>
+          </div>
+
+          <div class="split-pane">
+            <div class="list-pane" id="memoryList">
+              <div class="empty-hint">正在加载记忆列表...</div>
+            </div>
+
+            <div class="editor-pane" id="editorPane">
+              <div class="editor-header">
+                <div class="editor-title-row">
+                  <h2 id="editorHeading">选择一条记忆查看或编辑</h2>
+                  <div class="editor-quick-actions" id="editorQuickActions"></div>
+                </div>
+                <div class="unverified-banner hidden" id="unverifiedBanner">
+                  <div>
+                    <strong>该条目由 AI 直写更新（待复核）</strong>
+                    <span>确认无误可点击通过，如内容不理想可精准撤回至修改前版本。</span>
+                  </div>
+                  <div class="banner-btns">
+                    <button class="btn btn-success btn-sm" id="btnVerifyDoc" type="button">确认通过</button>
+                    <button class="btn btn-warn btn-sm" id="btnRevertDoc" type="button">撤回上一版</button>
+                  </div>
+                </div>
+              </div>
+
+              <form id="memoryForm" class="memory-form">
+                <input type="hidden" id="editId" />
+                <div class="form-grid">
+                  <label class="field field-wide">
+                    <span>标题</span>
+                    <input type="text" id="editTitle" required placeholder="输入简洁明确的记忆标题" />
+                  </label>
+                  <label class="field">
+                    <span>分层</span>
+                    <select id="editLayer">
+                      <option value="identity">01 · 核心偏好与身份</option>
+                      <option value="projects">02 · 项目与任务上下文</option>
+                      <option value="experience">03 · 历史有效经验</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>重要度 (1-5)</span>
+                    <select id="editImportance">
+                      <option value="5">5 · 极高</option>
+                      <option value="4">4 · 高</option>
+                      <option value="3" selected>3 · 中</option>
+                      <option value="2">2 · 低</option>
+                      <option value="1">1 · 参考</option>
+                    </select>
+                  </label>
+                  <label class="field field-wide">
+                    <span>标签（逗号分隔）</span>
+                    <input type="text" id="editTags" placeholder="例如：架构, 踩坑, 偏好" />
+                  </label>
+                  <label class="field field-check">
+                    <input type="checkbox" id="editPinned" />
+                    <span>置顶保护（永不自动建议归档）</span>
+                  </label>
+                </div>
+
+                <label class="field field-content">
+                  <span>正文（Markdown）</span>
+                  <textarea id="editContent" rows="14" required placeholder="使用 Markdown 记录清晰、可复用的结论或项目进度..."></textarea>
+                </label>
+
+                <div class="secret-alert hidden" id="secretAlert">
+                  <div id="secretAlertText"></div>
+                  <button class="btn btn-warn btn-sm" id="btnRedactContent" type="button">一键脱敏敏感词</button>
+                </div>
+
+                <div class="form-footer">
+                  <div class="meta-text" id="editMeta">新建后将以透明 Markdown 文件保存在本地 memory/ 目录</div>
+                  <div class="footer-btns">
+                    <button class="btn btn-secondary hidden" id="btnArchiveDoc" type="button">移入归档</button>
+                    <button class="btn btn-secondary hidden" id="btnRestoreDoc" type="button">一键还原</button>
+                    <button class="btn btn-primary" id="btnSaveDoc" type="submit">保存记忆</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 视图 2：待审核队列 -->
+        <section class="view" id="view-pending">
+          <div class="section-header">
+            <div>
+              <h2>待审核队列（Human-in-the-loop）</h2>
+              <p class="muted">来自各 AI 的长期记忆提案、梦境去重合并建议与温和归档建议均在此审核，支持先改字再一键通过。</p>
+            </div>
+            <button class="btn btn-secondary" id="btnRefreshPending" type="button">刷新队列</button>
+          </div>
+          <div id="pendingList" class="card-stack">
+            <div class="empty-hint">暂无待审核条目。</div>
+          </div>
+        </section>
+
+        <!-- 视图 3：网页 AI 桥接 -->
+        <section class="view" id="view-bridge">
+          <div class="section-header">
+            <div>
+              <h2>网页版 AI 快捷桥接（豆包 / 千问 / GLM 等）</h2>
+              <p class="muted">针对无法挂载本地 MCP 的网页版 AI：左栏一键复制精简上下文，右栏粘贴对话结论自动导入待审核队列。</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="panel">
+              <h3>1. 打包并复制上下文发给网页 AI</h3>
+              <div class="check-row">
+                <label class="inline-check"><input type="checkbox" class="bridge-layer" value="identity" checked /><span>核心身份</span></label>
+                <label class="inline-check"><input type="checkbox" class="bridge-layer" value="projects" checked /><span>活跃项目</span></label>
+                <label class="inline-check"><input type="checkbox" class="bridge-layer" value="experience" /><span>历史经验</span></label>
+              </div>
+              <div class="row-actions">
+                <button class="btn btn-secondary" id="btnGenExport" type="button">生成上下文包</button>
+                <button class="btn btn-primary" id="btnCopyExport" type="button">一键复制全文</button>
+                <span class="muted" id="exportMeta"></span>
+              </div>
+              <textarea id="bridgeExportText" class="code-box" rows="16" readonly placeholder="点击“生成上下文包”自动拼装..."></textarea>
+            </div>
+
+            <div class="panel">
+              <h3>2. 粘贴网页 AI 总结导入待审核队列</h3>
+              <div class="form-inline">
+                <label class="field">
+                  <span>来源 AI</span>
+                  <input type="text" id="importAgent" value="网页AI" placeholder="豆包 / 千问 / GLM" />
+                </label>
+                <label class="field">
+                  <span>默认归类</span>
+                  <select id="importLayer">
+                    <option value="auto" selected>自动判断分类</option>
+                    <option value="projects">项目上下文</option>
+                    <option value="experience">历史经验</option>
+                    <option value="identity">核心身份</option>
+                  </select>
+                </label>
+              </div>
+              <textarea id="bridgeImportText" class="code-box" rows="13" placeholder="粘贴网页 AI 返回的 ```memory-proposals ... ``` 代码块，或任意分条中文要点..."></textarea>
+              <div class="row-actions">
+                <button class="btn btn-primary" id="btnImportSummary" type="button">解析并导入待审队列</button>
+                <span class="muted" id="importResultMsg"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 视图 4：梦境整理与快照 -->
+        <section class="view" id="view-dream">
+          <div class="section-header">
+            <div>
+              <h2>梦境整理引擎与本地 Git 快照</h2>
+              <p class="muted">纯离线规则提炼会话、检测重复碎片与温和冷热归档建议；整理前自动做本地 Git 快照（无 Git 时自动降级）。</p>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-secondary" id="btnRebuildIndex" type="button">重建检索索引</button>
+              <button class="btn btn-primary" id="btnRunDream2" type="button">立即执行梦境整理</button>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="panel">
+              <h3>最近《梦境整理报告》</h3>
+              <div id="dreamReportsList" class="card-stack">
+                <div class="empty-hint">暂无整理报告，点击右上角“立即执行梦境整理”即可运行。</div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3>本地 Git 自动快照状态</h3>
+              <div class="notice-box" id="gitNotice">正在检测 Git 快照状态...</div>
+              <div id="snapshotList" class="snapshot-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 视图 5：多 AI 接入与设置 -->
+        <section class="view" id="view-settings">
+          <div class="section-header">
+            <div>
+              <h2>多 AI 接入配置与系统设置</h2>
+              <p class="muted">本机绝对路径与 UTF-8 编码参数已自动填入，复制即可接入 Antigravity / Claude / Cursor 等客户端。</p>
+            </div>
+          </div>
+
+          <div class="panel ws-settings-panel">
+            <div class="section-header">
+              <div>
+                <h3>当前本地记忆文件夹（支持随时切换或新建）</h3>
+                <p class="muted">程序架子与你的记忆数据完全分离；切库后控制台立即热切换，MCP 与插件也会自动同步。</p>
+              </div>
+              <div class="row-actions">
+                <button class="btn btn-primary" id="btnSettingsPickWs" type="button">📂 打开系统窗口选择 / 新建文件夹</button>
+                <button class="btn btn-secondary" id="btnSettingsOpenWsModal" type="button">手动输入 / 新建路径</button>
+              </div>
+            </div>
+            <div class="ws-current-box">
+              <span class="muted">当前目录：</span>
+              <code id="settingsWsCurrent">-</code>
+            </div>
+            <div class="ws-recent-wrap">
+              <div class="muted">最近使用过的记忆文件夹（点击可一键切回）：</div>
+              <div id="settingsWsRecentList" class="ws-recent-list"></div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="panel">
+              <h3>给其他本地 Agent 的万能自助接入提示词（最省事）</h3>
+              <p class="muted">直接复制发给 Claude Code / Cursor / Windsurf / Codex / Cline 等，对方会自动查路径、先备份、列方案等你确认后安全合并接入。</p>
+              <textarea id="cfgAgentPrompt" class="code-box" rows="9" readonly></textarea>
+              <div class="row-actions">
+                <button class="btn btn-primary" id="btnCopyAgentPrompt" type="button">一键复制万能接入提示词</button>
+              </div>
+
+              <h3 class="mt-16">标准 MCP 配置（stdio 模式 · JSON）</h3>
+              <p class="muted">已内置 <code>PYTHONUTF8=1</code>、<code>PYTHONIOENCODING=utf-8</code> 与 <code>PYTHONPATH</code>，适用于 Antigravity / Claude / Cursor 等。</p>
+              <textarea id="cfgMcpJson" class="code-box" rows="11" readonly></textarea>
+              <div class="row-actions">
+                <button class="btn btn-secondary" id="btnCopyMcp" type="button">复制 MCP JSON</button>
+                <span class="muted" id="cfgHttpUrl"></span>
+              </div>
+
+              <h3 class="mt-16">Codex 专用 MCP 配置（TOML 格式 · 已防反斜杠转义报错）</h3>
+              <p class="muted">所有 Windows 路径均使用 TOML 单引号字面量并通过 <code>tomllib</code> 强校验，可直接合并进 <code>~/.codex/config.toml</code>。</p>
+              <textarea id="cfgCodexToml" class="code-box" rows="9" readonly></textarea>
+              <div class="row-actions">
+                <button class="btn btn-secondary" id="btnCopyCodexToml" type="button">复制 Codex TOML</button>
+              </div>
+
+              <h3 class="mt-16">IDE 统一引导规则（CLAUDE.md / GEMINI.md / .cursorrules）</h3>
+              <textarea id="cfgIdeRule" class="code-box" rows="7" readonly></textarea>
+              <div class="row-actions">
+                <button class="btn btn-secondary" id="btnCopyIdeRule" type="button">复制引导规则</button>
+                <span class="muted" id="cfgGenDir"></span>
+              </div>
+
+              <h3 class="mt-16">独立整理 CLI 命令（如需自行配置计划任务）</h3>
+              <input type="text" id="cfgDreamCmd" class="code-input" readonly />
+            </div>
+
+            <div class="panel">
+              <h3>核心参数设置</h3>
+              <form id="settingsForm" class="settings-form">
+                <label class="field">
+                  <span>项目上下文冷存建议阈值（天）</span>
+                  <input type="number" id="setColdProjects" min="1" max="365" />
+                </label>
+                <label class="field">
+                  <span>历史经验冷存建议阈值（天）</span>
+                  <input type="number" id="setColdExp" min="1" max="730" />
+                </label>
+                <label class="field">
+                  <span>重复碎片相似度阈值（0.40 ~ 0.99）</span>
+                  <input type="number" id="setDupThreshold" step="0.01" min="0.4" max="0.99" />
+                </label>
+                <label class="field">
+                  <span>控制台内置定时梦境间隔（小时）</span>
+                  <input type="number" id="setDreamHours" min="1" max="720" />
+                </label>
+                <label class="inline-check">
+                  <input type="checkbox" id="setAutoDream" />
+                  <span>启用控制台后台定时梦境整理</span>
+                </label>
+                <label class="inline-check">
+                  <input type="checkbox" id="setGitSnapshot" />
+                  <span>整理前自动创建本地 Git 快照（无 Git 自动跳过）</span>
+                </label>
+                <label class="inline-check">
+                  <input type="checkbox" id="setBlockSecrets" />
+                  <span>启用敏感信息自动拦截（Secret Guard）</span>
+                </label>
+
+                <hr class="divider" />
+                <h4>可选本地 Ollama 增强（默认关闭 · 仅允许 127.0.0.1）</h4>
+                <label class="inline-check">
+                  <input type="checkbox" id="setOllamaEnabled" />
+                  <span>启用本地 Ollama 语义提炼（失败自动降级为离线规则）</span>
+                </label>
+                <label class="field">
+                  <span>本地 Ollama 地址</span>
+                  <input type="text" id="setOllamaUrl" placeholder="http://127.0.0.1:11434" />
+                </label>
+                <label class="field">
+                  <span>本地模型名称</span>
+                  <input type="text" id="setOllamaModel" placeholder="qwen2.5:7b" />
+                </label>
+
+                <div class="row-actions mt-16">
+                  <button class="btn btn-primary" type="submit">保存设置</button>
+                  <span class="muted" id="settingsMsg"></span>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 切换 / 新建记忆文件夹弹窗 -->
+  <div id="workspaceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wsModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="wsModalTitle">📂 切换或新建本地记忆文件夹</h3>
+        <button class="btn btn-secondary btn-sm" id="btnCloseWsModal" type="button">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="ws-current-box">
+          <span class="muted">当前正在使用：</span>
+          <code id="wsCurrentPath">-</code>
+        </div>
+
+        <div class="ws-picker-cta">
+          <button class="btn btn-primary" id="btnPickFolderNative" type="button">📂 打开系统窗口选择 / 新建文件夹</button>
+          <span class="muted">弹出 Windows 原生选择窗（窗口内自带“新建文件夹”按钮），选完立即热切换。</span>
+        </div>
+
+        <form id="wsManualForm" class="ws-manual-form">
+          <label class="field">
+            <span>或者直接输入本地文件夹路径（支持一键新建不存在的目录）</span>
+            <input type="text" id="wsPathInput" placeholder="例如：D:\我的AI记忆库 或 E:\工作记忆" />
+          </label>
+          <div class="row-actions">
+            <label class="inline-check">
+              <input type="checkbox" id="wsCreateMissing" checked />
+              <span>如果文件夹不存在则自动新建并初始化</span>
+            </label>
+            <button class="btn btn-secondary" type="submit">切换 / 新建</button>
+          </div>
+        </form>
+
+        <hr class="divider" />
+        <div class="ws-recent-wrap">
+          <div class="muted">最近使用过的记忆文件夹（随时一键切回原有记忆库）：</div>
+          <div id="wsRecentList" class="ws-recent-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

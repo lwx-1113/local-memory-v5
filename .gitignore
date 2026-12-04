@@ -1,0 +1,29 @@
+# ============================================================
+# 严格隐私隔离：个人记忆数据、运行缓存与本机生成配置绝不入库
+# ============================================================
+memory/
+queue/
+runtime/
+adapters/generated/
+config.json
+
+# Python 与测试缓存
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
+
+# 敏感配置与备份
+.env
+.env.*
+*.bak
+*.bak_*
+*.log
+*.pid
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.lock
