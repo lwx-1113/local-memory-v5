@@ -115,7 +115,8 @@ class MemoryStore:
                 self.paths.master_rules,
                 "# 本地共享记忆系统统一最高规则（Local Memory V5）\n\n"
                 "- 默认严禁加载 `memory/99_archive/` 归档冷存。\n"
-                "- 核心身份、历史经验与删改记忆一律走待审核队列；仅项目进度支持 `direct_if_allowed=true` 直写并留存撤回快照。\n"
+                "- 核心身份、历史经验与删改记忆一律走待审核队列；仅项目进度支持 `direct_if_allowed=true` 直写并留存撤回快照（更新已有项目必须传 `action=\"update\"` 与 `target_id` 防重复建卡）。\n"
+                "- 用户说「存档」时直接更新记忆库项目卡并调用 `memory_log_session`，严禁往业务项目目录写入 `HANDOFF.md`；说「读档」时优先从记忆库读取最新进度。\n"
                 "- 严禁写入真实 API Key、Token、密码等敏感信息。\n",
             )
 
@@ -322,7 +323,8 @@ class MemoryStore:
             "",
             "## 1. 最高规则摘要（完整规则见 MASTER_RULES.md）",
             "- 严禁默认加载 99_archive/ 归档数据；需要历史溯源时再按需检索。",
-            "- 核心身份与新经验变更请调用 memory_propose 提交待审；当前项目进度可使用 direct_if_allowed=true 直写活跃层（系统自动留存撤回快照）。",
+            "- 核心身份与新经验变更请调用 memory_propose 提交待审；当前项目进度可使用 direct_if_allowed=true 直写活跃层（更新已有项目必须传 target_id + action='update'，严禁重复建卡）。",
+            "- 用户说「存档」时直接更新记忆库项目卡并调用 memory_log_session，严禁往业务项目目录写入 HANDOFF.md；说「读档」时优先从记忆库读取最新进度。",
             "- 严禁写入任何 API Key、密码、Token、私钥等敏感凭据。",
             "",
             "## 2. 核心偏好与身份（01_identity）",

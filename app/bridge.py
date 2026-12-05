@@ -93,8 +93,10 @@ class MultiAIBridge:
             "2. 严禁默认加载 `memory/99_archive/` 归档冷存，除非我明确要求追溯历史归档。\n"
             "3. 需要检索历史经验或项目细节时，使用 `memory_search` + `memory_read`。\n"
             "4. 写入记忆遵守分级规范：身份偏好与历史经验调用 `memory_propose` 进待审核队列；"
-            "当前项目进度更新可传 `direct_if_allowed=true` 立即生效（带待复核与一键撤回保护）。\n"
-            "5. 阶段性任务完成后，调用 `memory_log_session` 沉淀 3~8 条精炼结论，严禁写入 API Key/密码等敏感信息。\n"
+            "当前项目进度更新可传 `direct_if_allowed=true` 立即生效（已有项目必须传 `action=\"update\"` 与 `target_id` 防重复建卡，系统自动保留撤回快照）。\n"
+            "5. 「存档」与「读档」：我说「存档」时直接更新记忆库对应项目卡（≤120 行、零敏感信息）并调用 `memory_log_session`，"
+            "**严禁再往业务项目目录写入 `HANDOFF.md`**；我说「读档」时优先从记忆库读取当前项目最新进度并确认后再执行。\n"
+            "6. 阶段性任务完成后，调用 `memory_log_session` 沉淀 3~8 条精炼结论，严禁写入 API Key/密码等敏感信息。\n"
         )
 
         # 同时给出一份适用于 Windows 计划任务的独立命令参考（不自动写入系统计划任务）

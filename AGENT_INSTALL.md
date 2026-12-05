@@ -14,14 +14,14 @@
 python -X utf8 install.py --data-dir "<用户指定的本地记忆文件夹>"
 ```
 
-- 如果当前客户端是 **Codex**，追加 `--codex` 参数（会自动先备份 `~/.codex/config.toml`、使用单引号字面量安全转义 Windows 路径并用 `tomllib.loads()` 强校验，失败自动回滚）：
+- 如果当前客户端是 **Codex**，追加 `--codex` 参数（会自动先备份 `~/.codex/config.toml`、使用单引号字面量安全转义 Windows 路径并用 `tomllib.loads()` 强校验，失败自动回滚），同时将 `<用户指定的本地记忆文件夹>/adapters/generated/CLAUDE.md` 中的统一记忆规则安全合并进 `~/.codex/AGENTS.md`（先备份 `.bak`）：
   ```bash
   python -X utf8 install.py --data-dir "<用户指定的本地记忆文件夹>" --codex
   ```
 - 如果当前客户端是 **Claude Code / Cursor / Windsurf 等其他 MCP 客户端**：
   1. 先执行 `python -X utf8 install.py --data-dir "<用户指定的本地记忆文件夹>" --skip-plugin`；
   2. 读取 `<用户指定的本地记忆文件夹>/adapters/generated/mcp_config.json` 与 `CLAUDE.md`；
-  3. 先备份原全局配置文件（`.bak`），再将 `local-memory-v5` 安全合并进去（务必保留 `PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8` 与 `PYTHONPATH`）。
+  3. 先备份原全局配置文件（`.bak`），再将 `local-memory-v5` 与统一记忆规则安全合并进去（务必保留 `PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8` 与 `PYTHONPATH`）。
 
 ## 3. 安全红线（必须遵守）
 - 严禁把用户的 `memory/`、`queue/`、`runtime/`、`adapters/generated/` 或 `config.json` 提交或推送到 Git 远程仓库。
@@ -30,4 +30,4 @@ python -X utf8 install.py --data-dir "<用户指定的本地记忆文件夹>"
   ```bash
   python -X utf8 -m unittest discover -s tests -v
   ```
-- 提示用户重启客户端后即可在插件页看到「本地共享记忆库 V5」，并在 `http://127.0.0.1:18765` 随时切换或新建本地记忆文件夹。
+- 提示用户重启客户端后即可在插件页看到「本地共享记忆库 V5」，并在 Antigravity 左侧边栏「本地记忆库」面板（或独立网页控制台 `http://127.0.0.1:18765`）随时查看记忆、审核提案、切换或新建本地记忆文件夹。
